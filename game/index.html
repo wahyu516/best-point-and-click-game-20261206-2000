@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kala and the Three Bronze Bells</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#141021;color:#f5e9d3;font-family:Georgia,'Times New Roman',serif;display:flex;justify-content:center}
+#wrap{width:1280px;max-width:100vw;padding:10px 14px}
+header{display:flex;justify-content:space-between;align-items:baseline;padding:2px 4px 8px}
+h1{font-size:26px;margin:0;letter-spacing:.5px;color:#ffd98a}h1 span{color:#f5e9d3;font-size:15px;font-style:italic}
+#objective{font-size:15px;color:#cdbfe8}#objective b{color:#ffd98a}
+canvas{display:block;width:100%;border:3px solid #6b4f2a;border-radius:10px;cursor:pointer;background:#1b1430}
+#bar{display:flex;gap:10px;margin-top:10px;align-items:stretch}
+#verbs{display:flex;gap:6px}
+button{background:#2c2145;color:#f5e9d3;border:1px solid #8a6d3b;border-radius:8px;padding:10px 16px;font-family:inherit;font-size:16px;cursor:pointer}
+button:hover{background:#3d2d5e}button.sel{background:#8a6d3b;color:#fff7e0}
+#inv{flex:1;display:flex;gap:6px;align-items:center;background:#1e1735;border:1px solid #4a3a6b;border-radius:8px;padding:6px 10px;min-height:52px}
+#inv .lab{color:#a793c9;font-size:13px;text-transform:uppercase;letter-spacing:1px}
+.item{background:#33265a;border:1px solid #c9a24d;color:#ffe9b0;border-radius:20px;padding:7px 14px;font-size:15px;cursor:pointer}
+.item.sel{background:#c9a24d;color:#241a08}
+#say{margin-top:10px;background:#241b3f;border-left:5px solid #c9a24d;border-radius:6px;padding:12px 16px;font-size:18px;min-height:54px;line-height:1.45}
+#say b{color:#ffd98a}
+#hint{color:#a793c9;font-size:13px;margin-top:6px;text-align:center}
+</style></head><body><div id="wrap">
+<header><h1>Kala and the Three Bronze Bells <span>— a point-and-click tale</span></h1>
+<div id="objective">Objective: <b id="obj">Find a way into the bronze workshop</b></div></header>
+<canvas id="cv" width="1252" height="600"></canvas>
+<div id="bar"><div id="verbs">
+<button data-v="look">👁 Look</button><button data-v="talk">💬 Talk</button>
+<button data-v="take">✋ Take</button><button data-v="use">⚙ Use</button>
+<button id="sound">🔔 Sound</button></div>
+<div id="inv"><span class="lab">Satchel</span><span id="items"></span></div></div>
+<div id="say"><b>Kala:</b> The moonrise festival begins in one hour, and the three bronze bells are silent. Grandmother's garden keeps its secrets well — but I know where to look first.</div>
+<div id="hint">Click a glowing hotspot to walk there and act · pick a verb or a satchel item first for a specific action · hover shows what things are</div>
+</div>
+<script>
+"use strict";
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+const W=1252,H=600;
+const S={scene:'courtyard',verb:null,item:null,inv:[],flags:{},px:300,tx:300,py:520,face:1,walk:0,
+  seq:[],done:false,sound:true,t:0,hover:null,sayT:0};
+const ITEMS={key:'🗝 Brass key',ribbon:'🎀 Silk ribbon',oil:'🫙 Oil flask',clapper:'🔩 Bronze clapper',seed:'🌙 Moon seed'};
+const $=id=>document.getElementById(id);
+function say(who,text){$('say').innerHTML='<b>'+who+':</b> '+text;}
+function objective(t){$('obj').textContent=t;}
+function give(id){if(!S.inv.includes(id)){S.inv.push(id);renderInv();}}
+function renderInv(){$('items').innerHTML=S.inv.length?S.inv.map(i=>'<span class="item'+(S.item===i?' sel':'')+'" data-i="'+i+'">'+ITEMS[i]+'</span>').join(''):'<span style="color:#8d7bb5">empty</span>';
+ document.querySelectorAll('.item').forEach(el=>el.onclick=()=>{S.item=S.item===el.dataset.i?null:el.dataset.i;renderInv();
+  if(S.item)say('Kala','I will use the '+ITEMS[S.item].slice(2).toLowerCase()+' — now, on what?');});}
+document.querySelectorAll('#verbs button[data-v]').forEach(b=>b.onclick=()=>{
+ S.verb=S.verb===b.dataset.v?null:b.dataset.v;
+ document.querySelectorAll('#verbs button').forEach(x=>x.classList.toggle('sel',x.dataset.v===S.verb));});
+$('sound').onclick=()=>{S.sound=!S.sound;$('sound').textContent=S.sound?'🔔 Sound':'🔕 Muted';if(S.sound)bell(523);};
+let AC=null;function bell(f){if(!S.sound)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();
+ const o=AC.createOscillator(),g=AC.createGain();o.type='sine';o.frequency.value=f;
+ const o2=AC.createOscillator(),g2=AC.createGain();o2.type='sine';o2.frequency.value=f*2.76;
+ g.gain.setValueAtTime(.25,AC.currentTime);g.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+2.4);
+ g2.gain.setValueAtTime(.08,AC.currentTime);g2.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+1.1);
+ o.connect(g).connect(AC.destination);o2.connect(g2).connect(AC.destination);o.start();o2.start();o.stop(AC.currentTime+2.5);o2.stop(AC.currentTime+1.2);}catch(e){}}
+
+/* ---------- hotspots: x,y,w,h,label,action ---------- */
+const HOT={
+ courtyard:[
+  {x:120,y:330,w:110,h:190,label:'Stone lantern',fn:lookLantern},
+  {x:760,y:300,w:120,h:220,label:'Ibu Sari, the gardener',fn:talkSari},
+  {x:1010,y:210,w:200,h:320,label:'Bronze workshop door',fn:workshopDoor},
+  {x:430,y:180,w:220,h:180,label:'Frangipani tree',fn:()=>say('Kala','Frangipani. Grandmother planted it the year the bells were cast. Its flowers open only when the bells ring — or so she swore.')},
+  {x:0,y:430,w:90,h:140,label:'Path to the lotus pond →',fn:()=>go('pond',180)},
+ ],
+ pond:[
+  {x:880,y:300,w:260,h:230,label:'Rusty crank & lotus platform',fn:crank},
+  {x:300,y:360,w:420,h:170,label:'Lotus pond',fn:()=>say('Kala','A hundred lotus buds, all closed, all waiting. The pond mirrors the sky so perfectly I feel I could step onto the moon.')},
+  {x:120,y:190,w:230,h:300,label:'Pavilion & Rain bell',fn:()=>ringBell('rain',392,'Rain')},
+  {x:1160,y:430,w:92,h:140,label:'← Courtyard',fn:()=>go('courtyard',1050)},
+  {x:560,y:120,w:180,h:200,label:'Moon tower stairs ↑',fn:()=>go('tower',300)},
+ ],
+ workshop:[
+  {x:180,y:320,w:240,h:200,label:'Workbench & oil flask',fn:takeOil},
+  {x:560,y:250,w:220,h:270,label:'Forge & bronze clapper',fn:takeClapper},
+  {x:900,y:170,w:260,h:220,label:'Blueprint of the bells',fn:blueprint},
+  {x:1160,y:430,w:92,h:140,label:'← Courtyard',fn:()=>go('courtyard',980)},
+ ],
+ tower:[
+  {x:150,y:90,w:220,h:300,label:'Lotus bell',fn:()=>ringBell('lotus',330,'Lotus')},
+  {x:520,y:60,w:220,h:330,label:'Moon bell',fn:moonBell},
+  {x:900,y:90,w:220,h:300,label:'Rain bell (tower echo)',fn:()=>ringBell('rain',392,'Rain')},
+  {x:430,y:440,w:180,h:110,label:'Stone planter',fn:planter},
+  {x:0,y:430,w:90,h:140,label:'← Pond',fn:()=>go('pond',620)},
+ ]};
+function go(scene,x){S.scene=scene;S.px=S.tx=x;S.seq=[];}
+function lookLantern(){
+ if(!S.flags.key){S.flags.key=1;give('key');bell(880);
+  say('Kala','Behind the lantern\'s loose stone — the brass workshop key, exactly where Grandmother always hid it. Some secrets are just habits. <b>(Brass key added to satchel)</b>');}
+ else say('Kala','The lantern flame leans toward the workshop, as if it is listening for something.');}
+function talkSari(){
+ if(S.verb==='look'){say('Kala','Ibu Sari has tended this garden for fifty years. She talks to the plants; lately, she says, they have started answering.');return;}
+ if(!S.flags.ribbon){S.flags.ribbon=1;give('ribbon');
+  say('Ibu Sari','Kala! The bells must ring by moonrise or the festival is only dinner. Take my silk ribbon — bronze from the forge bites bare hands. And child: <b>Lotus first, then Rain, then Moon.</b> The garden taught me that order before you were born. <b>(Silk ribbon added)</b>');}
+ else if(!S.flags.clapper)say('Ibu Sari','Workshop key still behind the lantern stone, I expect. Oil for rust, ribbon for hot bronze, and read your grandfather\'s blueprint before you climb.');
+ else if(!S.flags.seed)say('Ibu Sari','The pond crank has rusted stiff as my knees. A little oil, a strong turn — the lotus platform keeps a moon seed for whoever bothers.');
+ else say('Ibu Sari','Lotus, Rain, Moon. Ring them true and even the frangipani will open. I have waited fifty years to hear it again.');}
+function workshopDoor(){
+ if(S.item==='key'||S.flags.open){S.flags.open=1;S.item=null;renderInv();go('workshop',1050);
+  say('Kala','The brass key turns like it remembers my hand. Inside: forge-smoke, bronze dust, and Grandfather\'s whole life in tools.');}
+ else if(S.inv.includes('key'))say('Kala','Locked. I have the brass key — select it in my satchel, then click the door.');
+ else say('Kala','Locked fast. Grandmother hid the workshop key somewhere in this courtyard — somewhere a child would look and a thief would not.');}
+function takeOil(){
+ if(!S.flags.oil){S.flags.oil=1;give('oil');say('Kala','A flask of camellia oil, still full. Grandfather oiled everything except, famously, the pond crank. <b>(Oil flask added)</b>');}
+ else say('Kala','Hammers, tongs, a tuning fork worn smooth. Every tool has his initials burned into the handle.');}
+function takeClapper(){
+ if(S.flags.clapper){say('Kala','The forge embers breathe slow and orange. Nothing else here needs taking.');return;}
+ if(S.item==='ribbon'||S.inv.includes('ribbon')&&S.verb==='take'){S.flags.clapper=1;give('clapper');bell(659);
+  say('Kala','Wrapped in Ibu Sari\'s silk, the bronze clapper lifts free — warm, heavy, humming faintly. This belongs inside the Moon bell. <b>(Bronze clapper added)</b>');
+  objective('Raise the lotus platform at the pond');}
+ else say('Kala','The Moon bell\'s clapper, resting in the forge coals to keep its temper. Bare hands would blister — I need cloth between me and the bronze.');}
+function blueprint(){
+ S.flags.blue=1;
+ say('Kala','Grandfather\'s blueprint, in his careful hand: <i>"Three bells, three weathers of the heart. Ring <b>Lotus</b> for the water, <b>Rain</b> for the sky, <b>Moon</b> for the road home. The Moon bell speaks only with its clapper restored, and the planter below must bloom, or the tower will not listen."</i>');}
+function crank(){
+ if(S.flags.seed){say('Kala','The lotus platform floats high now, empty. The pond looks pleased with itself.');return;}
+ if(S.item==='oil'||S.flags.oiled){S.flags.oiled=1;S.flags.seed=1;S.item=null;renderInv();give('seed');bell(784);
+  say('Kala','Oil, a groan of old iron, and the lotus platform rises dripping from the pond — holding a single moon seed, pale as a held breath. <b>(Moon seed added)</b>');
+  objective('Climb the moon tower: restore the Moon bell');}
+ else if(S.inv.includes('oil'))say('Kala','The crank is rusted solid. Select the oil flask in my satchel, then click the crank.');
+ else say('Kala','A crank, rusted orange and utterly stuck. Whatever it raises under the lotus platform will stay drowned without oil.');}
+function planter(){
+ if(S.flags.bloom){say('Kala','The moonflower stands open, silver petals turned to the tower like an ear.');return;}
+ if(S.item==='seed'||S.inv.includes('seed')&&S.verb==='use'){S.flags.bloom=1;S.item=null;
+  S.inv=S.inv.filter(i=>i!=='seed');renderInv();bell(988);
+  say('Kala','I press the moon seed into the dark soil. It splits, reaches, and blooms in one held moment — a silver flower, open to the night. The tower is listening now.');}
+ else if(S.inv.includes('seed'))say('Kala','Rich dark soil, waiting. Select the moon seed in my satchel, then click the planter.');
+ else say('Kala','An empty stone planter beneath the bells. The blueprint said it must bloom before the tower will listen. Something from the pond, perhaps.');}
+function moonBell(){
+ if(!S.flags.clapperIn){
+  if(S.item==='clapper'||S.inv.includes('clapper')&&S.verb==='use'){S.flags.clapperIn=1;S.item=null;
+   S.inv=S.inv.filter(i=>i!=='clapper');renderInv();bell(523);
+   say('Kala','The clapper seats into the Moon bell with a deep, satisfied <i>thunk</i>. Three bells, whole again. Now — the order. Lotus, Rain, Moon.');
+   objective('Ring the bells: Lotus → Rain → Moon');}
+  else if(S.inv.includes('clapper'))say('Kala','The Moon bell hangs hollow and tongueless. Select the bronze clapper in my satchel, then click the bell.');
+  else say('Kala','The great Moon bell — and inside it, nothing. Its clapper is missing. The forge in the workshop would keep such a thing warm.');
+  return;}
+ ringBell('moon',523,'Moon');}
+function ringBell(id,freq,name){
+ if(S.scene==='pond'&&id==='rain'){bell(freq);say('Kala','The pavilion Rain bell answers with a soft silver note. Its true voice waits in the tower, though — the three must ring together, in order.');return;}
+ if(!S.flags.clapperIn){bell(freq);say('Kala','The '+name+' bell rings clear and lonely. Alone, it is only a sound. The Moon bell must be made whole first.');return;}
+ if(!S.flags.bloom){bell(freq);say('Kala','The '+name+' bell rings, but the tower does not listen — the planter below is still empty. The blueprint was clear.');return;}
+ bell(freq);S.seq.push(id);
+ const want=['lotus','rain','moon'];
+ if(S.seq.join()!==want.slice(0,S.seq.length).join()){S.seq=[];
+  say('Kala','The notes tangle and die. Wrong order. Ibu Sari\'s words: <b>Lotus first, then Rain, then Moon.</b>');return;}
+ if(S.seq.length===3){S.done=true;objective('The festival begins ✦');
+  setTimeout(()=>bell(330),150);setTimeout(()=>bell(392),650);setTimeout(()=>bell(523),1150);setTimeout(()=>bell(659),1750);
+  say('Kala','Lotus for the water. Rain for the sky. Moon for the road home. The three bells braid into one chord — and below, every frangipani flower opens at once, and the lotus buds lift their faces, and Ibu Sari is laughing and crying in the courtyard. <b>The moonrise festival begins. ✦ THE END ✦</b>');}
+ else say('Kala','The '+name+' bell blooms into the night. '+(S.seq.length===1?'Now Rain.':'Now Moon — the road home.'));}
+
+/* ---------- input ---------- */
+function pos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
+cv.addEventListener('mousemove',e=>{const p=pos(e);S.hover=HOT[S.scene].find(h=>p.x>=h.x&&p.x<=h.x+h.w&&p.y>=h.y&&p.y<=h.y+h.h)||null;});
+cv.addEventListener('click',e=>{const p=pos(e);
+ const h=HOT[S.scene].find(h=>p.x>=h.x&&p.x<=h.x+h.w&&p.y>=h.y&&p.y<=h.y+h.h);
+ S.tx=Math.max(60,Math.min(W-60,h?h.x+h.w/2:p.x));S.face=S.tx>=S.px?1:-1;
+ if(h)setTimeout(()=>{if(HOT[S.scene].includes(h))h.fn();},Math.min(650,Math.abs(S.tx-S.px)*1.1));});
+
+/* ---------- painting ---------- */
+function grad(y0,y1,stops){const g=ctx.createLinearGradient(0,y0,0,y1);stops.forEach(s=>g.addColorStop(s[0],s[1]));return g;}
+function sky(top,mid,bot){ctx.fillStyle=grad(0,H,[[0,top],[.55,mid],[1,bot]]);ctx.fillRect(0,0,W,H);}
+function stars(n,seed){ctx.fillStyle='rgba(255,244,214,.85)';let s=seed;
+ for(let i=0;i<n;i++){s=(s*16807)%2147483647;const x=s%W;s=(s*16807)%2147483647;const y=s%260;
+  ctx.globalAlpha=.35+((s>>3)%60)/100;ctx.fillRect(x,y,2,2);}ctx.globalAlpha=1;}
+function moon(x,y,r){const g=ctx.createRadialGradient(x,y,r*.4,x,y,r*3.2);
+ g.addColorStop(0,'rgba(255,238,190,.55)');g.addColorStop(1,'rgba(255,238,190,0)');
+ ctx.fillStyle=g;ctx.fillRect(x-r*3.2,y-r*3.2,r*6.4,r*6.4);
+ ctx.fillStyle='#ffedb8';ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();
+ ctx.fillStyle='rgba(214,186,130,.5)';[[ -.3,-.2,.16],[.25,.3,.12],[.1,-.45,.1]].forEach(c=>{ctx.beginPath();ctx.arc(x+c[0]*r,y+c[1]*r,c[2]*r,0,7);ctx.fill();});}
+function hills(col,y,amp,seed){ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(0,H);
+ for(let x=0;x<=W;x+=40)ctx.lineTo(x,y+Math.sin(x*.004+seed)*amp+Math.sin(x*.011+seed*2)*amp*.4);
+ ctx.lineTo(W,H);ctx.fill();}
+function lantern(x,y,s){const fl=.85+Math.sin(S.t*7+x)*.15;
+ const g=ctx.createRadialGradient(x,y,2,x,y,70*s);g.addColorStop(0,'rgba(255,190,90,'+(.55*fl)+')');g.addColorStop(1,'rgba(255,190,90,0)');
+ ctx.fillStyle=g;ctx.fillRect(x-70*s,y-70*s,140*s,140*s);
+ ctx.fillStyle='#3a2c1c';ctx.fillRect(x-3*s,y,6*s,90*s);
+ ctx.fillStyle='#57432a';ctx.fillRect(x-16*s,y-26*s,32*s,34*s);
+ ctx.fillStyle='#ffcf7d';ctx.fillRect(x-10*s,y-20*s,20*s,22*s);
+ ctx.fillStyle='#2c2013';ctx.beginPath();ctx.moveTo(x-24*s,y-26*s);ctx.lineTo(x,y-44*s);ctx.lineTo(x+24*s,y-26*s);ctx.fill();}
+function tree(x,y,s,blossom){ctx.strokeStyle='#2e1f16';ctx.lineWidth=13*s;ctx.beginPath();
+ ctx.moveTo(x,y);ctx.quadraticCurveTo(x+14*s,y-90*s,x-6*s,y-170*s);ctx.stroke();
+ ctx.lineWidth=7*s;[[x-6,y-170,x-90,y-235],[x-6,y-170,x+80,y-245],[x,y-130,x+105,y-185]].forEach(b=>{
+  ctx.beginPath();ctx.moveTo(b[0]*1,b[1]);ctx.quadraticCurveTo((b[0]+b[2])/2,b[1]-40*s,b[2],b[3]);ctx.stroke();});
+ const cols=blossom?['#7d9b5a','#93ad68','#f2c9d8','#f7e3ee']:['#3f6b46','#4d7d52','#5d8f5f'];
+ let sd=x;for(let i=0;i<70;i++){sd=(sd*16807)%2147483647;const a=sd%628/100;sd=(sd*16807)%2147483647;const r=(sd%120)*s;
+  ctx.fillStyle=cols[i%cols.length];ctx.globalAlpha=.85;ctx.beginPath();
+  ctx.arc(x+Math.cos(a)*r*1.25,y-215*s+Math.sin(a)*r*.55,(15+(sd%16))*s,0,7);ctx.fill();}
+ ctx.globalAlpha=1;}
+function person(x,y,s,robe,skin,hair,bun){const bob=S.walk?Math.abs(Math.sin(S.t*11))*4*s:Math.sin(S.t*2)*1.5*s;
+ ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.ellipse(x,y+4,26*s,7*s,0,0,7);ctx.fill();
+ ctx.fillStyle=robe;ctx.beginPath();ctx.moveTo(x-20*s,y-bob);ctx.quadraticCurveTo(x-14*s,y-88*s-bob,x,y-92*s-bob);
+ ctx.quadraticCurveTo(x+14*s,y-88*s-bob,x+20*s,y-bob);ctx.fill();
+ ctx.fillStyle='rgba(255,217,138,.9)';ctx.fillRect(x-15*s,y-58*s-bob,30*s,6*s);
+ ctx.fillStyle=skin;ctx.beginPath();ctx.arc(x,y-106*s-bob,15*s,0,7);ctx.fill();
+ ctx.fillStyle=hair;ctx.beginPath();ctx.arc(x,y-112*s-bob,15.5*s,Math.PI,0);ctx.fill();
+ if(bun){ctx.beginPath();ctx.arc(x+13*s,y-122*s-bob,7*s,0,7);ctx.fill();}
+ ctx.fillStyle='#241a12';ctx.beginPath();ctx.arc(x+6*s*S.face,y-105*s-bob,2*s,0,7);ctx.fill();}
+function bellShape(x,y,w,h,col){const g=ctx.createLinearGradient(x-w/2,y,x+w/2,y);
+ g.addColorStop(0,col[0]);g.addColorStop(.45,col[1]);g.addColorStop(1,col[0]);ctx.fillStyle=g;
+ ctx.beginPath();ctx.moveTo(x-w*.32,y);ctx.quadraticCurveTo(x-w*.42,y+h*.55,x-w/2,y+h*.92);
+ ctx.lineTo(x+w/2,y+h*.92);ctx.quadraticCurveTo(x+w*.42,y+h*.55,x+w*.32,y);ctx.closePath();ctx.fill();
+ ctx.fillStyle='rgba(60,40,14,.85)';ctx.fillRect(x-w/2,y+h*.92,w,h*.08);
+ ctx.strokeStyle='rgba(255,233,176,.5)';ctx.lineWidth=2;
+ [.3,.55,.78].forEach(t=>{ctx.beginPath();ctx.moveTo(x-w*.42,y+h*t);ctx.quadraticCurveTo(x,y+h*t+9,x+w*.42,y+h*t);ctx.stroke();});
+ ctx.fillStyle='#4a3418';ctx.fillRect(x-5,y-16,10,18);}
+
+function drawCourtyard(){sky('#1d1540','#4a2a5e','#8a4a56');stars(90,12345);moon(1080,92,42);
+ hills('#2c1e4a',330,36,2);hills('#211638',410,26,5);
+ ctx.fillStyle='#3d2b52';for(let i=0;i<5;i++){const x=60+i*250;ctx.beginPath();
+  ctx.moveTo(x,430);ctx.lineTo(x+70,300-(i%2)*46);ctx.lineTo(x+140,430);ctx.fill();}
+ ctx.fillStyle=grad(440,H,[[0,'#4a3560'],[1,'#2a1d40']]);ctx.fillRect(0,440,W,H-440);
+ ctx.strokeStyle='rgba(255,217,138,.16)';for(let i=0;i<9;i++){ctx.beginPath();ctx.moveTo(i*160,600);ctx.lineTo(560+i*22,445);ctx.stroke();}
+ tree(540,470,1.05,S.done);
+ /* workshop building */
+ ctx.fillStyle='#5a3d2a';ctx.fillRect(990,250,240,230);
+ ctx.fillStyle='#33241a';ctx.beginPath();ctx.moveTo(965,255);ctx.lineTo(1110,165);ctx.lineTo(1255,255);ctx.fill();
+ ctx.fillStyle='#7a5233';for(let i=0;i<6;i++)ctx.fillRect(990,272+i*36,240,4);
+ ctx.fillStyle=S.flags.open?'#ffcf7d':'#402c1c';ctx.fillRect(1052,320,116,160);
+ ctx.strokeStyle='#241708';ctx.lineWidth=4;ctx.strokeRect(1052,320,116,160);
+ ctx.beginPath();ctx.moveTo(1110,320);ctx.lineTo(1110,480);ctx.stroke();
+ ctx.fillStyle='#c9a24d';ctx.beginPath();ctx.arc(1096,402,7,0,7);ctx.arc(1124,402,7,0,7);ctx.fill();
+ ctx.fillStyle='#ffe9b0';ctx.font='bold 19px Georgia';ctx.textAlign='center';ctx.fillText('BRONZE WORKSHOP',1110,300);
+ /* stone lantern */
+ ctx.fillStyle='#6e6258';ctx.fillRect(150,470,52,60);ctx.fillRect(138,410,76,62);ctx.fillRect(128,392,96,20);
+ ctx.beginPath();ctx.moveTo(118,392);ctx.lineTo(176,348);ctx.lineTo(234,392);ctx.fill();
+ const g=ctx.createRadialGradient(176,441,4,176,441,90);g.addColorStop(0,'rgba(255,200,100,.8)');g.addColorStop(1,'rgba(255,200,100,0)');
+ ctx.fillStyle=g;ctx.fillRect(86,351,180,180);ctx.fillStyle='#ffd98a';ctx.fillRect(158,424,36,34);
+ person(820,522,1.02,'#7d4a63','#c98d64','#d8d2c8',true);
+ lantern(330,430,1);lantern(700,445,.85);lantern(950,430,.9);
+ ctx.fillStyle='#ffe9b0';ctx.font='italic 16px Georgia';ctx.fillText('Ibu Sari',820,382);}
+function drawPond(){sky('#171238','#3d2766','#6e4470');stars(110,777);moon(640,110,52);
+ hills('#241845',320,30,4);hills('#1a1236',400,22,8);
+ ctx.fillStyle=grad(400,H,[[0,'#2a4a6e'],[1,'#16283f']]);ctx.fillRect(0,400,W,H-400);
+ ctx.fillStyle='rgba(255,237,184,.35)';for(let i=0;i<26;i++){const y=412+i*7,w=90-i*2.4+Math.sin(S.t*2+i)*14;
+  ctx.fillRect(640-w/2,y,w,2.5);}
+ let sd=42;for(let i=0;i<34;i++){sd=(sd*16807)%2147483647;const x=sd%W;sd=(sd*16807)%2147483647;const y=425+sd%150;
+  ctx.fillStyle='#3f7d52';ctx.beginPath();ctx.ellipse(x,y,30,9,0,0,7);ctx.fill();
+  if(S.done||i%5===0){ctx.fillStyle='#f2b8cf';for(let p=-1;p<=1;p++){ctx.beginPath();
+   ctx.ellipse(x+p*9,y-9,6,11,p*.5,0,7);ctx.fill();}}}
+ /* pavilion */
+ ctx.fillStyle='#4a3220';[150,330].forEach(x=>ctx.fillRect(x,300,16,190));
+ ctx.fillStyle='#2c1c30';ctx.beginPath();ctx.moveTo(105,300);ctx.lineTo(248,205);ctx.lineTo(391,300);ctx.fill();
+ ctx.fillStyle='#5a3d2a';ctx.fillRect(120,478,256,16);
+ bellShape(248,318,104,128,['#6e4f1e','#c9a24d']);
+ lantern(430,440,.9);lantern(820,450,.8);
+ /* crank + platform */
+ const py=S.flags.seed?428:492;
+ ctx.fillStyle='#5a4632';ctx.beginPath();ctx.ellipse(1010,py,120,20,0,0,7);ctx.fill();
+ ctx.fillStyle='#f2b8cf';for(let p=-2;p<=2;p++){ctx.beginPath();ctx.ellipse(1010+p*20,py-16,11,20,p*.4,0,7);ctx.fill();}
+ if(!S.flags.seed){ctx.fillStyle='#ffedb8';ctx.beginPath();ctx.arc(1010,py-24,9,0,7);ctx.fill();}
+ ctx.strokeStyle='#8a8f96';ctx.lineWidth=9;ctx.beginPath();ctx.arc(1115,392,42,S.t*.0,7);ctx.stroke();
+ ctx.lineWidth=6;for(let i=0;i<4;i++){const a=i*Math.PI/2+.6;ctx.beginPath();ctx.moveTo(1115,392);
+  ctx.lineTo(1115+Math.cos(a)*42,392+Math.sin(a)*42);ctx.stroke();}
+ ctx.fillStyle=S.flags.oiled?'#c9a24d':'#a85a32';ctx.beginPath();ctx.arc(1115,392,11,0,7);ctx.fill();
+ ctx.fillStyle='#ffe9b0';ctx.font='italic 16px Georgia';ctx.textAlign='center';
+ ctx.fillText('Rain bell pavilion',248,196);ctx.fillText('moon tower ↑',650,300);
+ ctx.fillStyle='#3d2b52';ctx.fillRect(600,300,100,150);ctx.fillStyle='#57432a';
+ for(let i=0;i<6;i++)ctx.fillRect(600+i*4,428-i*22,100-i*8,10);}
+function drawWorkshop(){sky('#241407','#3a2010','#54300f');
+ ctx.fillStyle='#4a2f1a';ctx.fillRect(0,0,W,470);
+ ctx.strokeStyle='rgba(0,0,0,.35)';for(let i=0;i<12;i++){ctx.beginPath();ctx.moveTo(i*115,0);ctx.lineTo(i*115,470);ctx.stroke();}
+ ctx.fillStyle=grad(470,H,[[0,'#5a3d22'],[1,'#33200f']]);ctx.fillRect(0,470,W,H-470);
+ /* window moonlight */
+ ctx.fillStyle='#2a3a6e';ctx.fillRect(60,60,180,220);moon(150,130,34);
+ ctx.strokeStyle='#241708';ctx.lineWidth=8;ctx.strokeRect(60,60,180,220);
+ ctx.beginPath();ctx.moveTo(150,60);ctx.lineTo(150,280);ctx.moveTo(60,170);ctx.lineTo(240,170);ctx.stroke();
+ /* workbench */
+ ctx.fillStyle='#6e4a2a';ctx.fillRect(170,420,270,26);ctx.fillRect(190,446,22,90);ctx.fillRect(398,446,22,90);
+ ctx.fillStyle='#8a8f96';ctx.fillRect(230,398,70,14);ctx.fillStyle='#4a3418';ctx.fillRect(258,378,14,24);
+ if(!S.flags.oil){ctx.fillStyle='#7db8a8';ctx.beginPath();ctx.ellipse(370,392,20,30,0,0,7);ctx.fill();
+  ctx.fillStyle='#c9a24d';ctx.fillRect(362,352,16,16);
+  ctx.fillStyle='#ffe9b0';ctx.font='italic 15px Georgia';ctx.textAlign='center';ctx.fillText('oil flask',370,338);}
+ /* forge */
+ ctx.fillStyle='#3a3a42';ctx.beginPath();ctx.moveTo(560,536);ctx.lineTo(600,360);ctx.lineTo(740,360);ctx.lineTo(780,536);ctx.fill();
+ const fg=ctx.createRadialGradient(670,470,10,670,470,190);
+ fg.addColorStop(0,'rgba(255,150,50,'+(.75+Math.sin(S.t*9)*.12)+')');fg.addColorStop(1,'rgba(255,150,50,0)');
+ ctx.fillStyle=fg;ctx.fillRect(480,280,380,320);
+ ctx.fillStyle='#ff9a3c';ctx.beginPath();ctx.ellipse(670,478,86,42,0,0,7);ctx.fill();
+ ctx.fillStyle='#ffd23c';ctx.beginPath();ctx.ellipse(670,486,52,26,0,0,7);ctx.fill();
+ ctx.fillStyle='#2c2c34';ctx.fillRect(618,250,104,120);
+ if(!S.flags.clapper){ctx.fillStyle='#c9a24d';ctx.beginPath();ctx.ellipse(670,452,17,30,.4,0,7);ctx.fill();
+  ctx.fillStyle='#ffe9b0';ctx.font='italic 15px Georgia';ctx.textAlign='center';ctx.fillText('bronze clapper',670,398);}
+ /* blueprint */
+ ctx.fillStyle='#e8dcc0';ctx.fillRect(905,165,250,215);ctx.strokeStyle='#8a6d3b';ctx.lineWidth=3;ctx.strokeRect(905,165,250,215);
+ ctx.strokeStyle='#5a6e8a';ctx.lineWidth=2.5;
+ [965,1030,1095].forEach((x,i)=>{ctx.beginPath();ctx.moveTo(x-24,320);ctx.quadraticCurveTo(x-20,240,x,225);
+  ctx.quadraticCurveTo(x+20,240,x+24,320);ctx.stroke();});
+ ctx.fillStyle='#3a4a66';ctx.font='bold 16px Georgia';ctx.textAlign='center';
+ ctx.fillText('LOTUS · RAIN · MOON',1030,200);ctx.font='italic 14px Georgia';
+ ctx.fillText('ring in this order',1030,352);
+ lantern(500,400,.8);lantern(850,420,.75);}
+function drawTower(){sky('#120e33','#33235e','#5e3a66');stars(150,999);moon(626,150,66);
+ hills('#1e1542',430,34,3);ctx.fillStyle=grad(480,H,[[0,'#3d2b52'],[1,'#211638']]);ctx.fillRect(0,480,W,H-480);
+ ctx.fillStyle='#4a3560';ctx.fillRect(90,420,1072,26);
+ [170,600,1030].forEach(x=>{ctx.fillStyle='#33241a';ctx.fillRect(x-13,120,26,320);});
+ ctx.fillStyle='#2c1c30';ctx.beginPath();ctx.moveTo(60,150);ctx.lineTo(626,28);ctx.lineTo(1192,150);
+ ctx.lineTo(1120,150);ctx.lineTo(626,66);ctx.lineTo(132,150);ctx.fill();
+ ctx.fillStyle='#241708';ctx.fillRect(90,150,1072,20);
+ bellShape(260,196,190,228,['#5e6e4a','#a8b878']);
+ bellShape(626,176,224,268,['#6e4f1e','#e3bc5e']);
+ bellShape(1010,196,190,228,['#3f5e7d','#7db0d8']);
+ ctx.fillStyle='#ffe9b0';ctx.font='bold 20px Georgia';ctx.textAlign='center';
+ ctx.fillText('LOTUS',260,462);ctx.fillText('MOON',626,482);ctx.fillText('RAIN',1010,462);
+ if(!S.flags.clapperIn){ctx.fillStyle='rgba(20,12,4,.75)';ctx.beginPath();ctx.ellipse(626,432,58,15,0,0,7);ctx.fill();
+  ctx.fillStyle='#ffb37d';ctx.font='italic 15px Georgia';ctx.fillText('(clapper missing)',626,512);}
+ /* planter */
+ ctx.fillStyle='#6e6258';ctx.beginPath();ctx.moveTo(462,548);ctx.lineTo(478,492);ctx.lineTo(602,492);ctx.lineTo(618,548);ctx.fill();
+ ctx.fillStyle='#2e2013';ctx.beginPath();ctx.ellipse(540,492,62,12,0,0,7);ctx.fill();
+ if(S.flags.bloom){ctx.strokeStyle='#4d7d52';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(540,492);
+   ctx.quadraticCurveTo(532,452,540,428);ctx.stroke();
+  const g=ctx.createRadialGradient(540,414,4,540,414,80);g.addColorStop(0,'rgba(220,230,255,.75)');g.addColorStop(1,'rgba(220,230,255,0)');
+  ctx.fillStyle=g;ctx.fillRect(460,334,160,160);
+  ctx.fillStyle='#eef2ff';for(let p=-2;p<=2;p++){ctx.beginPath();ctx.ellipse(540+p*15,414-Math.abs(p)*-4,10,24,p*.45,0,7);ctx.fill();}
+  ctx.fillStyle='#ffd98a';ctx.beginPath();ctx.arc(540,420,8,0,7);ctx.fill();}
+ lantern(360,470,.8);lantern(830,470,.8);
+ if(S.done){let sd=7;for(let i=0;i<60;i++){sd=(sd*16807)%2147483647;const x=sd%W;sd=(sd*16807)%2147483647;
+   const y=90+sd%330;ctx.fillStyle=['#ffd98a','#f2b8cf','#a8d8ff'][i%3];ctx.globalAlpha=.5+Math.sin(S.t*4+i)*.4;
+   ctx.beginPath();ctx.arc(x,y,3.4,0,7);ctx.fill();}ctx.globalAlpha=1;
+  ctx.fillStyle='#ffe9b0';ctx.font='bold 34px Georgia';ctx.fillText('✦ The moonrise festival begins ✦',626,556);}}
+
+const DRAW={courtyard:drawCourtyard,pond:drawPond,workshop:drawWorkshop,tower:drawTower};
+function frame(ts){S.t=ts/1000;
+ const dx=S.tx-S.px;S.walk=Math.abs(dx)>4;
+ if(S.walk){S.px+=Math.sign(dx)*Math.min(Math.abs(dx),4.6);S.face=dx>0?1:-1;}
+ DRAW[S.scene]();
+ /* hotspot glow + label */
+ HOT[S.scene].forEach(h=>{const on=S.hover===h;
+  ctx.strokeStyle=on?'rgba(255,217,138,.95)':'rgba(255,217,138,.28)';ctx.lineWidth=on?3:1.6;
+  ctx.setLineDash([7,6]);ctx.strokeRect(h.x+3,h.y+3,h.w-6,h.h-6);ctx.setLineDash([]);
+  if(on){ctx.font='bold 17px Georgia';const w=ctx.measureText(h.label).width+22;
+   const lx=Math.max(6,Math.min(W-w-6,h.x+h.w/2-w/2)),ly=Math.max(8,h.y-40);
+   ctx.fillStyle='rgba(24,16,44,.92)';ctx.beginPath();ctx.roundRect(lx,ly,w,30,8);ctx.fill();
+   ctx.strokeStyle='#c9a24d';ctx.stroke();ctx.fillStyle='#ffe9b0';ctx.textAlign='center';
+   ctx.fillText(h.label,lx+w/2,ly+20);}});
+ person(S.px,548,1.06,'#2e6e6a','#d8a075','#241a12',true);
+ ctx.fillStyle='#ffe9b0';ctx.font='italic 15px Georgia';ctx.textAlign='center';ctx.fillText('Kala',S.px,408);
+ requestAnimationFrame(frame);}
+
+/* screenshot / demo states: ?shot=courtyard|pond|workshop|tower */
+const shot=new URLSearchParams(location.search).get('shot');
+if(shot==='pond'){S.scene='pond';S.px=S.tx=620;S.inv=['key','ribbon','oil'];S.flags={key:1,ribbon:1,open:1,oil:1};
+ say('Kala','The lotus pond, holding the whole sky. The crank is rusted solid — but I brought Grandfather\'s camellia oil.');}
+if(shot==='workshop'){S.scene='workshop';S.px=S.tx=840;S.inv=['key','ribbon'];S.flags={key:1,ribbon:1,open:1};
+ say('Kala','Grandfather\'s workshop. The Moon bell\'s clapper rests in the forge coals — Ibu Sari\'s silk ribbon will keep my hands whole.');}
+if(shot==='tower'){S.scene='tower';S.px=S.tx=760;S.inv=[];S.flags={key:1,ribbon:1,open:1,oil:1,clapper:1,seed:1,bloom:1,clapperIn:1,blue:1};
+ objective('Ring the bells: Lotus → Rain → Moon');
+ say('Kala','Clapper restored, moonflower open, the tower listening. Lotus for the water, Rain for the sky, Moon for the road home.');}
+if(shot==='courtyard'){S.inv=[];say('Ibu Sari','Kala! The bells must ring by moonrise. Workshop key is where your grandmother always hid it — and remember: <b>Lotus first, then Rain, then Moon.</b>');}
+renderInv();requestAnimationFrame(frame);
+</script></body></html>
